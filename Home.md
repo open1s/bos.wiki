@@ -1,48 +1,94 @@
-# Welcome to the BOS Wiki
+# BrainOS (BOS)
 
-This is the home page for the BOS project. Use this wiki to find documentation, guides, and resources related to the project.
+A modular Rust-based operating system and runtime framework for building intelligent AI-powered applications with support for multi-agent coordination, event streaming, and extensible tool systems.
 
-## Table of Contents
+## Key Features
 
-- [Getting Started](#getting-started)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [FAQ](#faq)
-- [Contact](#contact)
+- **🤖 Agent Framework** — Multi-agent coordination with LLM integration and skill management
+- **🚌 Event Bus** — High-performance pub/sub messaging with query/response and RPC patterns
+- **⚙️ Configuration** — Flexible config loading from TOML, YAML, and environment variables
+- **🧠 ReAct Engine** — Reasoning + Acting loop scaffold for AI agent workflows
+- **🐍 Python Bindings** — `pip install nbos` for unified high-level Python API
+- **📦 Node.js Bindings** — `npm install @open1s/jsbos` for JavaScript/TypeScript
+- **🔄 Memory Persistence** — Cross-session memory support for agents
+- **🔌 MCP Client** — Connect to Model Context Protocol servers (stdio & HTTP)
+- **📚 Skills System** — Load agent capabilities from directory-based skill definitions
 
 ---
 
-## Getting Started
+## Quick Links
 
-Brief introduction to what BOS is and its primary features.
+| Guide | Description |
+|-------|-------------|
+| [Getting Started](Getting-Started) | Quick start guides for Python, JavaScript, and Rust |
+| [Python Guide](Python-Guide) | Complete Python API user guide |
+| [JavaScript Guide](JavaScript-Guide) | Complete JavaScript/Node.js API user guide |
+| [Rust Guide](Rust-Guide) | Complete Rust API user guide |
+| [Architecture](Architecture) | System architecture and design |
+| [Configuration](Configuration) | Configuration setup and options |
+| [MCP Client](MCP-Client) | Model Context Protocol client guide |
+| [Skills System](Skills-System) | Agent skills and capabilities |
+| [API Reference](API-Reference) | API reference documentation |
 
-## Installation
+---
 
-Instructions on how to install BOS.
+## Quick Overview
 
-```bash
-# Example command
-pip install bos
+### Python
+
+```python
+from nbos import BrainOS, tool
+
+@tool("Add two numbers")
+def add(a: int, b: int) -> int:
+    return a + b
+
+async with BrainOS() as brain:
+    agent = brain.agent("assistant").with_tools(add)
+    result = await agent.ask("What is 2+2?")
 ```
 
-## Usage
+### JavaScript
 
-Basic usage examples and links to more detailed documentation.
+```javascript
+import { BrainOS, ToolDef } from '@open1s/jsbos';
 
-## Contributing
+const addTool = new ToolDef(
+  'add', 'Add two numbers',
+  (args) => (args.a || 0) + (args.b || 0),
+  ...
+);
 
-Guidelines for those who wish to contribute to BOS.  
-See [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md) for more details.
+const brain = new BrainOS();
+await brain.start();
+const agent = await brain.agent('assistant')
+  .register(addTool)
+  .start();
+const result = await agent.runSimple('What is 2+2?');
+```
 
-## FAQ
+### Rust
 
-Answers to common questions about BOS.
+```rust
+use agent::{Agent, AgentConfig};
 
-## Contact
-
-If you have any questions, open an [issue](../issues) or reach out to the maintainers.
+let config = AgentConfig::default().name("assistant");
+let agent = Agent::builder().config(config).build()?;
+let result = agent.run_simple("Hello").await?;
+```
 
 ---
 
-Happy coding!
+## Project Repositories
+
+| Resource | Link |
+|----------|------|
+| Source Code | [github.com/open1s/bos](https://github.com/open1s/bos) |
+| Issue Tracker | [github.com/open1s/bos/issues](https://github.com/open1s/bos/issues) |
+| Python Package | [pypi.org/project/nbos](https://pypi.org/project/nbos/) |
+| npm Package | [npmjs.com/package/@open1s/jsbos](https://www.npmjs.com/package/@open1s/jsbos) |
+| License | MIT OR Apache-2.0 |
+
+---
+
+**Version**: 2.0.6
