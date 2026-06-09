@@ -12,10 +12,12 @@ bos/
 │   ├── agent/      # Core agent with tools, skills, LLM providers
 │   ├── bus/        # Pub/sub, queryable, caller/callable
 │   ├── config/     # TOML/YAML config loading
-│   ├── logging/    # Tracing, instrumentation
-│   ├── nbos/       # Python bindings (cdylib, maturin)
-│   ├── jsbos/      # Node.js bindings (NAPI-RS)
-│   └── react/      # ReAct engine, LLM integration
+│   ├── logging/     # Tracing, instrumentation
+│   ├── nbos/        # Python bindings (cdylib, maturin)
+│   ├── jsbos/       # Node.js bindings (NAPI-RS)
+│   ├── react/       # ReAct engine, LLM integration
+│   ├── qserde/      # Serialization/deserialization utilities
+│   └── qserde_derive/ # Derive macros for qserde
 ├── docs/           # User guides
 │   ├── python-user-guide.md
 │   ├── javascript-user-guide.md
@@ -32,6 +34,7 @@ agent  ──→ bus
 agent  ──→ config
 agent  ──→ logging
 agent  ──→ react
+agent  ──→ qserde
 
 nbos   ──→ agent
 nbos   ──→ bus
@@ -40,6 +43,8 @@ nbos   ──→ config
 jsbos  ──→ agent
 jsbos  ──→ bus
 jsbos  ──→ config
+
+qserde ──→ qserde_derive
 ```
 
 **Key principle**: All cross-crate communication flows through `bus`.

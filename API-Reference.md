@@ -91,6 +91,7 @@ MCP server connectivity.
 | `config` | Config loading from TOML, YAML, env vars | `cargo add config` |
 | `logging` | Tracing and observability | `cargo add logging` |
 | `react` | ReAct reasoning + acting engine | `cargo add react` |
+| `qserde` | Serialization/deserialization utilities | `cargo add qserde` |
 | `nbos` | Python bindings | `pip install nbos` |
 | `jsbos` | Node.js bindings | `npm install @open1s/jsbos` |
 

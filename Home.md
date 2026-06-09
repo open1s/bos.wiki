@@ -38,6 +38,7 @@ A modular Rust-based operating system and runtime framework for building intelli
 
 ```python
 from nbos import BrainOS, tool
+from nbos.content import Content, ContentPart
 
 @tool("Add two numbers")
 def add(a: int, b: int) -> int:
@@ -46,17 +47,25 @@ def add(a: int, b: int) -> int:
 async with BrainOS() as brain:
     agent = brain.agent("assistant").with_tools(add)
     result = await agent.ask("What is 2+2?")
-```
 
+    # Multimodal: text + image
+    content = Content.parts([
+        ContentPart.text("What is in this image?"),
+        ContentPart.image("https://example.com/photo.jpg"),
+    ])
+    result = await agent.ask(content)
+```
 ### JavaScript
 
 ```javascript
-import { BrainOS, ToolDef } from '@open1s/jsbos';
+import { BrainOS, ToolDef, Content, ContentPart } from '@open1s/jsbos';
 
 const addTool = new ToolDef(
-  'add', 'Add two numbers',
+  'add',
+  'Add two numbers',
   (args) => (args.a || 0) + (args.b || 0),
-  ...
+  { type: 'object', properties: { result: { type: 'number' } }, required: ['result'] },
+  { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] }
 );
 
 const brain = new BrainOS();
@@ -65,6 +74,13 @@ const agent = await brain.agent('assistant')
   .register(addTool)
   .start();
 const result = await agent.runSimple('What is 2+2?');
+
+// Multimodal: text + image
+const content = Content.parts([
+    ContentPart.text('What is in this image?'),
+    ContentPart.image('https://example.com/photo.jpg'),
+]);
+const result2 = await agent.ask(content);
 ```
 
 ### Rust
@@ -91,4 +107,4 @@ let result = agent.run_simple("Hello").await?;
 
 ---
 
-**Version**: 2.0.6
+**Version**: 2.3.0
