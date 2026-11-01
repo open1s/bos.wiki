@@ -1,3 +1,6 @@
+> **Current for v3.0.2.** This page documents the JavaScript binding of BOS. The desktop app built
+> on the same runtime is [BSH](BSH-Desktop-App); extensions are [here](Extensions).
+
 # JavaScript API User Guide
 
 This guide provides the complete API for using BrainOS in JavaScript/Node.js. The API mirrors the Python API for a seamless cross-language experience.
@@ -768,6 +771,33 @@ main().catch(console.error);
 
 ---
 
+## Memory
+
+`Memory` is a keyword-ranked store over the same ranking the Rust `FileMemory` uses, so a
+file written here loads there and in the app.
+
+```javascript
+import { Memory } from '@open1s/jsbos';
+
+const memory = new Memory().withMaxItems(1000);
+memory.add('Deploys run from main only.', { topic: 'process' });
+
+memory.search('deploys');                       // best first, default 5
+memory.search('deploys', 5, { topic: 'process' });
+memory.save('memories.jsonl');
+const restored = Memory.load('memories.jsonl');
+```
+
+Attach it to an agent and matching items are recalled into the system prompt on each run:
+
+```javascript
+const agent = brain.agent('assistant').withMemory(memory, 5).start();
+```
+
+Full model: [Memory](Memory).
+
+---
+
 ## Related Pages
 
 - [Getting Started](Getting-Started) — Installation and quick start
@@ -775,3 +805,6 @@ main().catch(console.error);
 - [Rust Guide](Rust-Guide) — Rust API documentation
 - [Configuration](Configuration) — Configuration guide
 - [MCP Client](MCP-Client) — MCP client guide
+- [Memory](Memory) — Cross-run memory store
+- [Extensions](Extensions) — The app's extension platform
+- [BSH Desktop App](BSH-Desktop-App) — The application built on this runtime

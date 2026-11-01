@@ -1,1 +1,1 @@
-© 2026 BrainOS Contributors | [GitHub](https://github.com/open1s/bos) | [MIT OR Apache-2.0](https://github.com/open1s/bos#license)
+© 2026 BOS Contributors · [GitHub](https://github.com/open1s/bos) · [MIT OR Apache-2.0](https://github.com/open1s/bos/blob/main/LICENSE) · [Changelog](https://github.com/open1s/bos/blob/main/CHANGELOG.md) · [Discussions](https://github.com/open1s/bos/discussions)

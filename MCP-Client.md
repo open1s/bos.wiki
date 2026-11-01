@@ -1,157 +1,122 @@
 # MCP Client
 
-BrainOS includes a built-in Model Context Protocol (MCP) client for connecting to MCP servers via stdio or HTTP transport.
-
----
-
-## Overview
-
-MCP (Model Context Protocol) is an open standard for connecting AI agents to external tools and data sources. BrainOS's MCP client supports:
-
-- **Process-based servers** — Spawn local MCP server processes
-- **HTTP servers** — Connect to remote MCP servers over HTTP
+[Model Context Protocol](https://modelcontextprotocol.io/) servers give an agent tools,
+resources and prompts that live outside your code. BOS ships a client for them in all three
+languages, over **stdio** and **HTTP**.
 
 ---
 
 ## Python
 
-### Process-based Server
-
 ```python
 from nbos import McpClient
 
-# Spawn a process-based MCP server
+# A process-based server
 client = await McpClient.spawn(
-    "npx",
-    ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 )
 await client.initialize()
 
-# List available tools
 tools = await client.list_tools()
-
-# Call a tool
 result = await client.call_tool("echo", '{"text": "hello"}')
 
-# Cleanup
-await client.shutdown()
-```
-
-### HTTP Server
-
-```python
-from nbos import McpClient
-
-# Connect to an HTTP MCP server
+# Or an HTTP server
 client = McpClient.connect_http("http://127.0.0.1:8000/mcp")
 await client.initialize()
-
-# Use tools
-result = await client.call_tool("echo", '{"text": "hello"}')
 ```
 
-### Register MCP Tools with an Agent
+### Give the tools to an agent
 
 ```python
-from nbos import BrainOS, McpClient
-
 async with BrainOS() as brain:
-    # Connect to MCP server
-    client = await McpClient.spawn("npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"])
-    await client.initialize()
-
-    # Register MCP tools with agent
-    agent = brain.agent("assistant").add_mcp_server(client)
-    result = await agent.ask("List files in /tmp")
+    agent = (
+        brain.agent("assistant")
+        .with_mcp("fs", "npx", ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"])
+        .with_mcp_http("docs", "http://127.0.0.1:8000/mcp")
+    )
+    print(await agent.ask("List the files in /tmp"))
 ```
+
+Tools are namespaced `namespace_toolname` (an underscore, because that is all OpenAI-compatible
+function names allow).
 
 ---
 
 ## JavaScript
 
-### Process-based Server
-
 ```javascript
-const { McpClient } = require('brainos');
+import { McpClient } from '@open1s/jsbos';
 
-// Spawn a process-based MCP server
-const client = await McpClient.spawn(
-    "npx",
-    ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
-);
+const client = await McpClient.spawn('npx', ['-y', '@modelcontextprotocol/server-filesystem', '/tmp']);
 await client.initialize();
 
-// List tools
 const tools = await client.listTools();
+const result = await client.callTool('echo', '{"text": "hello"}');
 
-// Call a tool
-const result = await client.callTool("echo", '{"text": "hello"}');
+const httpClient = McpClient.connectHttp('http://127.0.0.1:8000/mcp');
+await httpClient.initialize();
 ```
 
-### HTTP Server
+### Give the tools to an agent
 
 ```javascript
-const { McpClient } = require('brainos');
-
-// Connect to an HTTP MCP server
-const client = McpClient.connectHttp("http://127.0.0.1:8000/mcp");
-await client.initialize();
-
-// Use tools
-const result = await client.callTool("echo", '{"text": "hello"}');
+const agent = brain
+  .agent('assistant')
+  .mcp('fs', 'npx', ['-y', '@modelcontextprotocol/server-filesystem', '/tmp'])
+  .mcpHttp('docs', 'http://127.0.0.1:8000/mcp')
+  .start();
 ```
 
 ---
 
-## HTTP Server Example
+## Rust
 
-Create a simple MCP HTTP server:
+```rust
+use agent::mcp::McpClient;
 
-```python
-# mcp_http_server.py
-# Start with: python3 crates/examples/mcp_http_server.py
-# Runs on http://127.0.0.1:8000/mcp
+let client = McpClient::spawn(
+    "npx",
+    &["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
+)
+.await?;
+client.initialize().await?;
+
+let tools = client.list_tools().await?;
+let reply = client.call_tool("echo", serde_json::json!({ "text": "hello" })).await?;
 ```
 
-Run the demo:
+`McpToolAdapter` wraps a server tool as a native agent tool (it takes the client, the name to
+register locally, and the server-side tool name). The same client backs the app's MCP panes.
+
+---
+
+## What maps to what
+
+| MCP concept | Becomes |
+|---|---|
+| **Tool** | An agent tool, called through the normal tool path (policy, sandbox, metrics) |
+| **Resource** | Readable content the host can pull on demand |
+| **Prompt** | A prompt the host can offer to the model |
+
+---
+
+## In the app
+
+- **Settings → MCP** lists the servers the harness knows about.
+- An extension can wrap an existing server as a package with the **`mcp` runtime** — copy
+  [`examples/extensions/mcp-echo`](https://github.com/open1s/bos/tree/main/examples/extensions/mcp-echo).
+  That way the server's tools sit behind the extension capability policy and audit log.
+
+---
+
+## Trying it without a real server
 
 ```bash
-# Start the server
+# A minimal MCP HTTP server used by the examples
 python3 crates/examples/mcp_http_server.py
-
-# JavaScript client demo
-node crates/jsbos/examples/mcp_http_agent_demo.js
+# serves on http://127.0.0.1:8000/mcp
 ```
 
----
-
-## API Reference
-
-### Python
-
-| Method | Description |
-|--------|-------------|
-| `McpClient.spawn(cmd, args)` | Spawn a process-based MCP server |
-| `McpClient.connect_http(url)` | Connect to an HTTP MCP server |
-| `client.initialize()` | Initialize MCP connection |
-| `client.list_tools()` | List available tools |
-| `client.call_tool(name, args)` | Call a tool by name |
-| `client.shutdown()` | Shutdown the MCP connection |
-
-### JavaScript
-
-| Method | Description |
-|--------|-------------|
-| `McpClient.spawn(cmd, args)` | Spawn a process-based MCP server |
-| `McpClient.connectHttp(url)` | Connect to an HTTP MCP server |
-| `client.initialize()` | Initialize MCP connection |
-| `client.listTools()` | List available tools |
-| `client.callTool(name, args)` | Call a tool by name |
-
----
-
-## Related Pages
-
-- [Getting Started](Getting-Started) — Installation guide
-- [Configuration](Configuration) — LLM provider configuration
-- [Skills System](Skills-System) — Agent skills and capabilities
+More examples:
+[`crates/examples/mcp_demo.py`](https://github.com/open1s/bos/blob/main/crates/examples/mcp_demo.py),
+[`crates/jsbos/examples/mcp_http_agent_demo.js`](https://github.com/open1s/bos/tree/main/crates/jsbos/examples).

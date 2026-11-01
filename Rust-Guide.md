@@ -1,677 +1,293 @@
-# Rust API User Guide
+# Rust Guide
 
-This guide provides the complete API for using BrainOS in Rust. The API is designed to match the Python and JavaScript APIs for a seamless cross-language experience.
+The `agent` crate is the engine the Python and JavaScript bindings call. This page is the
+shortest path to using it directly: build an agent, give it tools, run it, and attach memory.
 
----
-
-## Table of Contents
-
-1. [Installation](#installation)
-2. [Quick Start](#quick-start)
-3. [Core Concepts](#core-concepts)
-4. [Agent API](#agent-api)
-5. [Tool Registration](#tool-registration)
-6. [Bus Communication](#bus-communication)
-7. [Query/Queryable](#queryqueryable)
-8. [Caller/Callable](#callercallable)
-9. [Configuration](#configuration)
-10. [Hooks, Plugins, and Sessions](#hooks-plugins-and-sessions)
-11. [Resilience Configuration](#resilience-configuration)
-12. [API Reference](#api-reference)
-13. [Examples](#examples)
+- **MSRV:** Rust 1.97
+- **Async runtime:** Tokio
+- **Crates:** `agent`, `react`, `bus`, `config`, `logging`, `qserde`
 
 ---
 
 ## Installation
 
-Add to your `Cargo.toml`:
+The crates are not published to crates.io yet, so depend on the repository:
 
 ```toml
 [dependencies]
-agent = { path = "../crates/agent" }
-bus = { path = "../crates/bus" }
-config = { path = "../crates/config" }
-tokio = { workspace = true, features = ["full"] }
-serde = { workspace = true }
-serde_json = { workspace = true }
+agent = { git = "https://github.com/open1s/bos", package = "agent" }
+tokio = { version = "1", features = ["full"] }
+serde_json = "1"
+```
+
+Inside a checkout of this repository:
+
+```toml
+[dependencies]
+agent = { path = "crates/agent" }
+bus   = { path = "crates/bus" }
 ```
 
 ---
 
-## Quick Start
-
-### Using AgentBuilder (TOML-based, Recommended)
+## Quickstart
 
 ```rust
-use agent::AgentBuilder;
+use agent::{Agent, AgentConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let toml = r#"
-        name = "assistant"
-        model = "nvidia/meta/llama-3.1-8b-instruct"
-        base_url = "https://integrate.api.nvidia.com/v1"
-        api_key = "your-api-key"
-    "#;
+    let agent = Agent::from_config(
+        AgentConfig::default()
+            .name("assistant")
+            .model("openai/gpt-4o-mini")
+            .api_key(std::env::var("OPENAI_API_KEY")?),
+    );
 
-    let builder = AgentBuilder::from_toml(toml)?;
-    let agent = builder.build(None).await?;
-
-    let result = agent.run_simple("What is 42 + 58?").await?;
-    println!("{}", result);
-
+    println!("{}", agent.run_simple("What is 2 + 2?").await?);
     Ok(())
 }
 ```
 
-### Using AgentConfig Directly
-
-```rust
-use agent::{Agent, AgentConfig};
-use agent::llm::LlmProvider;
-use agent::llm::openai::OpenAiClient;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config = AgentConfig::default()
-        .name("assistant")
-        .model("nvidia/meta/llama-3.1-8b-instruct");
-
-    let provider = LlmProvider::new();
-    provider.register_vendor("openai", Box::new(OpenAiClient::new(
-        "https://api.openai.com/v1",
-        "sk-...".to_string(),
-    )));
-
-    let agent = Agent::new(config, Arc::new(provider));
-
-    let result = agent.run_simple("What is 42 + 58?").await?;
-    println!("{}", result);
-
-    Ok(())
-}
-```
-
----
-
-## Core Concepts
-
-### AgentBuilder (TOML-based)
-
-The recommended way to create an Agent:
-
-```rust
-use agent::AgentBuilder;
-
-let builder = AgentBuilder::from_toml(toml_str)?;
-// Or from a file:
-let builder = AgentBuilder::from_file("/path/to/config.toml")?;
-
-// Add tools
-builder = builder.with_tool(Arc::new(MyTool));
-
-// Build the agent
-let agent = builder.build(None).await?;
-```
-
-### Agent
-
-The main component that powers AI interactions:
-
-```rust
-use agent::{Agent, AgentConfig};
-
-let config = AgentConfig::default()
-    .name("assistant")
-    .system_prompt("You are a helpful assistant.");
-
-let agent = Agent::new(config, llm_provider);
-```
-
-### Tool
-
-Implement the `Tool` trait:
-
-```rust
-use agent::{Tool, ToolDescription};
-use async_trait::async_trait;
-use serde_json::Value;
-
-struct Calculator;
-
-#[async_trait]
-impl Tool for Calculator {
-    fn name(&self) -> &str { "calculator" }
-
-    fn description(&self) -> ToolDescription {
-        ToolDescription {
-            short: "Evaluate a mathematical expression".to_string(),
-            parameters: "expression: string".to_string(),
-        }
-    }
-
-    fn json_schema(&self) -> Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "expression": {
-                    "type": "string",
-                    "description": "Math expression to evaluate"
-                }
-            },
-            "required": ["expression"]
-        })
-    }
-
-    async fn execute(&self, args: &Value) -> Result<Value, agent::ToolError> {
-        let expr = args.get("expression")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let result = eval::eval(expr).map_err(|e| agent::ToolError::ExecutionFailed(e.to_string()))?;
-        Ok(serde_json::json!({ "result": result }))
-    }
-}
-```
-
----
-
-## Agent API
-
-### Creating an Agent
-
-```rust
-use agent::{Agent, AgentConfig};
-
-// Basic agent
-let config = AgentConfig::default();
-let agent = Agent::builder()
-    .config(config)
-    .build()?;
-
-// With custom settings
-let config = AgentConfig::default()
-    .name("coder")
-    .model("gpt-4")
-    .system_prompt("You are a helpful coding assistant.")
-    .temperature(0.5)
-    .timeout(std::time::Duration::from_secs(180));
-
-let agent = Agent::builder()
-    .config(config)
-    .build()?;
-```
-
-### Running the Agent
-
-```rust
-// Simple Q&A (no tool use)
-let result = agent.run_simple("What is Python?").await?;
-
-// Run with tool use (ReAct)
-let result = agent.react("Calculate 2 + 2").await?;
-
-// Streaming response
-let mut stream = agent.stream("Tell me a story").await?;
-while let Some(token) = stream.next().await {
-    print!("{}", token);
-}
-```
-
----
-
-## Tool Registration
-
-### Registering Tools
-
-```rust
-use agent::tools::ToolRegistry;
-use std::sync::Arc;
-
-let mut registry = ToolRegistry::new();
-registry.add(Arc::new(MyTool)).await?;
-```
-
-### MCP Tools (Model Context Protocol)
-
-```rust
-use agent::McpClient;
-
-let mcp_client = Arc::new(McpClient::new());
-agent.register_mcp_tools(mcp_client.clone()).await?;
-
-// With namespace
-agent.register_mcp_tools_with_namespace(mcp_client, "mcp").await?;
-```
-
-### Remote Agent Tools
-
-```rust
-use bus::Session;
-
-agent.add_remote_agent_tool(
-    "remote_assistant",
-    "tcp://localhost:5555".to_string(),
-    Arc::new(session),
-).await?;
-```
-
-### Skills Loading
-
-```rust
-use std::path::PathBuf;
-
-agent.register_skills_from_dir(PathBuf::from("/path/to/skills"))?;
-
-// Get skill schemas for LLM
-let schemas = agent.get_skills_schemas();
-let content = agent.get_skills_content();
-```
-
----
-
-## Bus Communication
-
-### Creating a Bus
-
-```rust
-use bus::{Bus, BusConfig};
-
-let config = BusConfig::default()
-    .mode("peer");
-let bus = Bus::create(config).await?;
-```
-
-### Publisher & Subscriber
-
-```rust
-// Publish
-let publisher = bus.create_publisher("my/topic").await?;
-publisher.publish_text("hello").await?;
-publisher.publish_json(serde_json::json!({"key": "value"})).await?;
-
-// Subscribe
-let subscriber = bus.create_subscriber("my/topic").await?;
-let msg = subscriber.recv().await?;
-let msg = subscriber.recv_with_timeout(Duration::from_millis(5000)).await?;
-
-// Callback loop
-subscriber.run(|msg| async move {
-    println!("Received: {}", msg);
-}).await?;
-```
-
----
-
-## Query/Queryable
-
-### Server Side (Queryable)
-
-```rust
-use bus::{Bus, BusConfig, Queryable};
-
-fn upper_handler(text: &str) -> String {
-    text.to_uppercase()
-}
-
-let bus = Bus::create(BusConfig::default()).await?;
-let queryable = bus.create_queryable("svc/upper").await?;
-queryable.set_handler(upper_handler);
-queryable.start().await?;
-```
-
-### Client Side (Query)
-
-```rust
-use bus::{Bus, BusConfig, Query};
-
-let bus = Bus::create(BusConfig::default()).await?;
-let query = bus.create_query("svc/upper").await?;
-
-let result = query.query_text("hello").await?;  // "HELLO"
-let result = query.query_text_timeout_ms("hello", 5000).await?;
-```
-
----
-
-## Caller/Callable
-
-### Server Side (Callable)
-
-```rust
-use bus::{Bus, BusConfig, Callable};
-
-fn echo_handler(text: &str) -> String {
-    format!("echo: {}", text)
-}
-
-let bus = Bus::create(BusConfig::default()).await?;
-let callable = bus.create_callable("svc/echo").await?;
-callable.set_handler(echo_handler);
-callable.start().await?;
-```
-
-### Client Side (Caller)
-
-```rust
-use bus::{Bus, BusConfig, Caller};
-
-let bus = Bus::create(BusConfig::default()).await?;
-let caller = bus.create_caller("svc/echo").await?;
-let result = caller.call_text("ping").await?;  // "echo: ping"
-```
+Run it: `OPENAI_API_KEY=sk-... cargo run`.
 
 ---
 
 ## Configuration
 
-### Using Config Files
+`AgentConfig` is a fluent struct:
 
-BrainOS looks for config in:
-- `~/.bos/conf/config.toml`
-- `./conf/config.toml`
-
-Example config:
-```toml
-[global_model]
-api_key = "your-api-key"
-base_url = "https://integrate.api.nvidia.com/v1"
-model = "nvidia/meta/llama-3.1-8b-instruct"
+```rust
+let config = AgentConfig::default()
+    .name("coder")
+    .model("openai/gpt-4o")            // vendor is the prefix before the first '/'
+    .base_url("https://api.openai.com/v1")
+    .api_key("sk-...")
+    .system_prompt("You are a careful Rust reviewer.")
+    .temperature(0.2)
+    .max_tokens(4096)
+    .timeout_secs(180)
+    .max_steps(24)
+    .parallel_tool_calls(true);
 ```
 
-### Using ConfigLoader
+Resilience and fallbacks are config too:
+
+```rust
+use react::{CircuitBreakerConfig, RateLimiterConfig};
+
+let config = AgentConfig::default()
+    .circuit_breaker(CircuitBreakerConfig::default())
+    .rate_limit(RateLimiterConfig::default());
+```
+
+Or read the same file the bindings read:
 
 ```rust
 use config::ConfigLoader;
 
-let loader = ConfigLoader::new();
-loader.discover();
-let config = loader.load_sync()?;
+let mut loader = ConfigLoader::new().discover();   // ~/.bos/conf/config.toml
+let config = loader.load_sync()?;                  // serde_json::Value
 ```
 
-### Environment Variables
-
-- `BOS_API_KEY` - API key for LLM
-- `BOS_BASE_URL` - Base URL for LLM API
-- `BOS_MODEL` - Model name
+See [Configuration](Configuration) for the file's sections.
 
 ---
 
-## Hooks, Plugins, and Sessions
-
-### Hooks
+## Tools
 
 ```rust
-use agent::{Agent, AgentConfig, HookEvent};
-use agent::hooks::{HookContext, HookDecision};
+use agent::tools::FunctionTool;
+use serde_json::json;
 use std::sync::Arc;
 
-let mut agent = Agent::builder()
-    .config(config)
-    .registry(registry)
-    .build()?;
+let add = FunctionTool::new(
+    "add",
+    "Add two numbers",
+    json!({
+        "type": "object",
+        "properties": { "a": { "type": "number" }, "b": { "type": "number" } },
+        "required": ["a", "b"]
+    }),
+    |args| {
+        let a = args.get("a").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let b = args.get("b").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        Ok(json!({ "result": a + b }))
+    },
+);
 
-agent.hooks().register(HookEvent::BeforeToolCall, |ctx| {
-    let tool_name = ctx.get::<String>("tool_name").unwrap_or_default();
-    println!("Before tool call: {}", tool_name);
-    HookDecision::Continue
-});
+let mut agent = Agent::from_config(config);
+agent.add_tool(Arc::new(add));
 
-agent.hooks().register(HookEvent::AfterToolCall, |ctx| {
-    let tool_name = ctx.get::<String>("tool_name").unwrap_or_default();
-    println!("After tool call: {}", tool_name);
-    HookDecision::Continue
-});
-
-let result = agent.run_simple("Hello").await?;
+let answer = agent.react("What is 5 + 3?").await?;
 ```
 
-### Session Management
+For tools that await I/O, use `AsyncFunctionTool::from_fn`, or implement `Tool` / `AsyncTool`
+yourself and register through a `ToolRegistry` (`register` / `register_async`).
+
+---
+
+## Running
 
 ```rust
-use agent::{Agent, AgentConfig};
+// One-shot answer, no tools
+let reply = agent.run_simple("Explain ownership.").await?;
 
-// Save session
-agent.save_message_log("/tmp/session.json")?;
+// ReAct loop: the model may call tools and continue
+let reply = agent.react("Add 5 and 3, then double it.").await?;
 
-// Later, restore session
-// agent.restore_message_log("/tmp/session.json")?;
-
-let result = agent.run_simple("Hello").await?;
+// Streaming
+use futures::StreamExt;
+let mut stream = agent.stream("Write a haiku about borrow checkers.");
+while let Some(chunk) = stream.next().await {
+    match chunk? {
+        react::StreamToken::Text(text) => print!("{text}"),
+        react::StreamToken::ToolCall { name, .. } => eprintln!("\n[tool] {name}"),
+        _ => {}
+    }
+}
 ```
 
 ---
 
-## Resilience Configuration
+## Memory
 
 ```rust
-use agent::{Agent, AgentConfig};
-use react::{CircuitBreakerConfig, RateLimiterConfig};
-use std::time::Duration;
+use agent::{Agent, AgentConfig, FileMemory};
+use std::sync::Arc;
 
-let config = AgentConfig::default()
-    .name("assistant")
-    .model("gpt-4")
-    .circuit_breaker(CircuitBreakerConfig {
-        max_failures: 5,
-        cooldown: Duration::from_secs(30),
-    })
-    .rate_limit(RateLimiterConfig {
-        capacity: 40,
-        window: Duration::from_secs(60),
-        max_retries: 3,
-        retry_backoff: Duration::from_secs(1),
-        auto_wait: true,
-    });
+let memory = Arc::new(FileMemory::open("memories.jsonl").await?);
+
+let agent = Agent::from_config(config).with_memory(memory);
+
+agent.remember("Deploys run from main only.").await;
+let hits = agent.recall("deploys").await;
+println!("{}", agent.recalled_context("deploys").await.unwrap_or_default());
 ```
 
-**Circuit Breaker Options:**
-| Field | Default | Description |
-|-------|---------|-------------|
-| `max_failures` | 5 | Failures before opening circuit |
-| `cooldown` | 30s | Seconds before half-open state |
-
-**Rate Limiter Options:**
-| Field | Default | Description |
-|-------|---------|-------------|
-| `capacity` | 40 | Max requests per window |
-| `window` | 60s | Window duration |
-| `max_retries` | 3 | Retry attempts on 429 errors |
-| `retry_backoff` | 1s | Initial backoff duration |
-| `auto_wait` | true | Auto-wait when rate limited |
+`InMemoryMemory::new()` is the same store without a file; `MetadataFilter` scopes recall.
+Full details: [Memory](Memory).
 
 ---
 
-## API Reference
+## Skills
 
-### `Agent`
+```rust
+use std::path::PathBuf;
 
-| Method | Description |
-|--------|-------------|
-| `run_simple(task)` | Simple conversation |
-| `react(task)` | Run with ReAct reasoning |
-| `stream(task)` | Stream response |
-| `add_remote_agent_tool(...)` | Add a remote agent as a tool |
-| `register_mcp_tools(...)` | Register MCP tools |
-| `register_skills_from_dir(path)` | Load skills from directory |
-| `get_skills_schemas()` | Get skill schemas for LLM |
-| `save_session(path)` | Save agent session to file |
-| `restore_session(path)` | Restore session from file |
+let mut agent = Agent::from_config(config);
+agent.register_skills_from_dir_denying(PathBuf::from("./skills"), &[])?;
+```
 
-### `AgentConfig`
+The list you pass is what to **deny**, so later additions to the directory are picked up
+automatically. Details: [Skills System](Skills-System).
 
-| Field | Default | Description |
-|-------|---------|-------------|
-| `name` | `"agent"` | Agent name |
-| `model` | `"gpt-4"` | Model name |
-| `base_url` | `"https://api.openai.com/v1"` | API base URL |
-| `api_key` | `""` | API key |
-| `system_prompt` | `"You are a helpful assistant."` | System prompt |
-| `temperature` | `0.7` | Sampling temperature |
-| `timeout_secs` | `60` | Request timeout |
-| `max_steps` | `10` | Maximum ReAct steps |
+---
 
-### `Bus`
+## Hooks
 
-| Method | Description |
-|--------|-------------|
-| `create(config)` | Create a new bus |
-| `publish_text(topic, payload)` | Publish text |
-| `publish_json(topic, data)` | Publish JSON |
-| `create_publisher(topic)` | Create publisher |
-| `create_subscriber(topic)` | Create subscriber |
-| `create_query(topic)` | Create query client |
-| `create_queryable(topic)` | Create queryable server |
-| `create_caller(name)` | Create caller client |
-| `create_callable(uri)` | Create callable server |
+A hook implements the `AgentHook` trait; the registry takes an `Arc` of it.
 
-### `Tool` Trait
+```rust
+use agent::hooks::{AgentHook, HookContext, HookDecision, HookEvent};
+use async_trait::async_trait;
+use std::sync::Arc;
 
-| Method | Description |
-|--------|-------------|
-| `name()` | Tool name |
-| `description()` | Tool description |
-| `json_schema()` | JSON schema |
-| `execute(args)` | Execute tool |
+struct LogToolCalls;
+
+#[async_trait]
+impl AgentHook for LogToolCalls {
+    async fn on_event(&self, _event: HookEvent, ctx: &HookContext) -> HookDecision {
+        if let Some(name) = ctx.get("tool_name") {
+            println!("about to call {name}");
+        }
+        HookDecision::Continue
+    }
+}
+
+agent
+    .hooks()
+    .register(HookEvent::BeforeToolCall, Arc::new(LogToolCalls));
+```
+
+Events: `BeforeToolCall`, `AfterToolCall`, `BeforeLlmCall`, `AfterLlmCall`, `OnMessage`,
+`OnComplete`, `OnError`. A hook returns `HookDecision::Continue` to proceed, or a refusal to
+stop the step.
+
+---
+
+## MCP
+
+```rust
+use agent::mcp::McpClient;
+
+let client = McpClient::spawn("npx", &["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]).await?;
+client.initialize().await?;
+
+for tool in client.list_tools().await? {
+    println!("{}", tool.name);
+}
+```
+
+`McpToolAdapter` turns a server tool into an agent tool. Details: [MCP Client](MCP-Client).
+
+---
+
+## The bus
+
+```rust
+use bus::{Publisher, Subscriber};
+
+// Publish
+Publisher::new("agents.events").with_session(session)?.publish(&payload)?;
+
+// Subscribe
+let subscriber = Subscriber::new("agents.events").with_session(session);
+while let Ok(message) = subscriber.recv() {
+    println!("{message:?}");
+}
+```
+
+| Pattern | Types |
+|---|---|
+| Pub/sub | `Publisher`, `Subscriber` |
+| Request/response | `Query`, `Queryable` |
+| RPC | `Caller`, `Callable` |
+
+Full shapes: [Architecture](Architecture).
+
+---
+
+## Sessions and metrics
+
+```rust
+agent.save_session("session.json")?;
+agent.restore_session("session.json")?;
+
+let metrics = agent.metrics();
+println!("tools: {}", agent.tool_invocation_count());
+println!("last usage: {:?}", agent.last_token_usage());
+```
 
 ---
 
 ## Examples
 
-### Complete Example with Tools
+| File | Shows |
+|---|---|
+| `crates/agent/examples/quickstart.rs` | The smallest agent |
+| `crates/agent/examples/basic_usage.rs` | Vendors, a tool registry, tool calls |
+| `crates/agent/examples/demo_hooks_and_plugins.rs` | Hooks and plugins |
+| `crates/agent/examples/with_resilience.rs` | Circuit breaker and rate limiter |
+| `crates/react/examples/call_llm.rs` | A bare LLM call, no agent |
 
-```rust
-use agent::{Agent, AgentConfig, Tool, ToolDescription, ToolError, tools::ToolRegistry};
-use async_trait::async_trait;
-use serde_json::Value;
-use std::sync::Arc;
-
-struct AddTool;
-
-#[async_trait]
-impl Tool for AddTool {
-    fn name(&self) -> &str { "add" }
-    fn description(&self) -> ToolDescription {
-        ToolDescription {
-            short: "Add two numbers".to_string(),
-            parameters: "a: integer, b: integer".to_string(),
-        }
-    }
-    fn json_schema(&self) -> Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {
-                "a": { "type": "integer" },
-                "b": { "type": "integer" }
-            },
-            "required": ["a", "b"]
-        })
-    }
-    async fn execute(&self, args: &Value) -> Result<Value, ToolError> {
-        let a = args.get("a").and_then(|v| v.as_i64()).unwrap_or(0);
-        let b = args.get("b").and_then(|v| v.as_i64()).unwrap_or(0);
-        Ok(serde_json::json!({ "result": a + b }))
-    }
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let config = AgentConfig::default()
-        .name("assistant")
-        .model("nvidia/meta/llama-3.1-8b-instruct");
-
-    let mut registry = ToolRegistry::new();
-    registry.add(Arc::new(AddTool)).await?;
-
-    let agent = Agent::builder()
-        .config(config)
-        .registry(registry)
-        .build()?;
-
-    let result = agent.react("What is 5 + 3?").await?;
-    println!("{}", result);
-
-    Ok(())
-}
-```
-
-### Pub/Sub Example
-
-```rust
-use bus::{Bus, BusConfig};
-use std::time::Duration;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let bus = Bus::create(BusConfig::default()).await?;
-
-    let publisher = bus.create_publisher("events/start").await?;
-    publisher.publish_text("Hello subscribers!").await?;
-
-    let subscriber = bus.create_subscriber("events/start").await?;
-    let msg = subscriber.recv_with_timeout(Duration::from_secs(5)).await?;
-    println!("Received: {}", msg);
-
-    Ok(())
-}
-```
-
-### Query/Response Example
-
-```rust
-use bus::{Bus, BusConfig, Query, Queryable};
-
-fn uppercase(text: &str) -> String {
-    text.to_uppercase()
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let bus = Bus::create(BusConfig::default()).await?;
-
-    let queryable = bus.create_queryable("svc/uppercase").await?;
-    queryable.set_handler(uppercase);
-    queryable.start().await?;
-
-    let query = bus.create_query("svc/uppercase").await?;
-    let result = query.query_text("hello world").await?;
-    println!("{}", result);  // "HELLO WORLD"
-
-    Ok(())
-}
+```bash
+OPENAI_API_KEY=sk-... cargo run -p agent --example quickstart
 ```
 
 ---
 
-## Differences from Python/JavaScript
+## Related
 
-| Feature | Python | JavaScript | Rust |
-|---------|--------|------------|------|
-| Tool decorator | `@tool()` | `ToolDef` class | `Tool` trait |
-| Agent builder | `.with_model()` | `.withModel()` | `Agent::builder()` |
-| Context manager | `async with` | `await start()/stop()` | `await` |
-| Tool callback | `callback(args)` | `callback(args)` | `async fn execute(args)` |
-| Error handling | `Exception` | `Error` | `Result<T, E>` |
-
----
-
-## Async Runtime
-
-BrainOS uses Tokio as its async runtime:
-
-```rust
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Your code here
-    Ok(())
-}
-```
-
----
-
-## Related Pages
-
-- [Getting Started](Getting-Started) — Installation and quick start
-- [Python Guide](Python-Guide) — Python API documentation
-- [JavaScript Guide](JavaScript-Guide) — JavaScript API documentation
-- [Configuration](Configuration) — Configuration guide
-- [MCP Client](MCP-Client) — MCP client guide
+[Getting Started](Getting-Started) · [Configuration](Configuration) · [Memory](Memory) ·
+[MCP Client](MCP-Client) · [Skills System](Skills-System) · [Architecture](Architecture)
