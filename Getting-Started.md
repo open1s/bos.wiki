@@ -117,7 +117,9 @@ base_url = "https://integrate.api.nvidia.com/v1"
 model = "nvidia/llama-3.1-nemotron-70b-instruct"
 ```
 
-Environment variables work too: `OPENAI_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`.
+If neither the call nor the config file supplies a key, both bindings read `OPENAI_API_KEY`.
+There is no `LLM_BASE_URL` / `LLM_MODEL` override — the base URL and model come from the call or
+the sections above.
 
 Details and every section: [Configuration](Configuration).
 
